@@ -35,7 +35,7 @@ public class SeckillServiceImpl implements SeckillService {
     public Map<String, Object> doSeckill(Long userId, Long goodsId) {
         Map<String, Object> result = new HashMap<>();
 
-        // 1. 查询商品
+        // 1. 查询商品是否存在
         SeckillGoods goods = seckillGoodsMapper.selectById(goodsId);
         if (goods == null) {
             result.put("code", 404);
@@ -43,18 +43,16 @@ public class SeckillServiceImpl implements SeckillService {
             return result;
         }
 
-        // 2. 判断库存（有 bug：先查后减，非原子操作，高并发下会超卖）
-        if (goods.getStock() <= 0) {
+        // 2. 乐观锁原子扣库存：UPDATE ... WHERE id = ? AND stock > 0
+        //    返回 0 表示库存不足，此时不会生成订单
+        int rows = seckillGoodsMapper.decreaseStock(goodsId);
+        if (rows == 0) {
             result.put("code", 400);
             result.put("message", "库存不足");
             return result;
         }
 
-        // 3. 扣库存（直接减，无锁保护）
-        goods.setStock(goods.getStock() - 1);
-        seckillGoodsMapper.updateById(goods);
-
-        // 4. 创建订单
+        // 3. 创建订单
         SeckillOrder order = new SeckillOrder();
         order.setUserId(userId);
         order.setGoodsId(goodsId);

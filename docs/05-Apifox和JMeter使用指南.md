@@ -124,7 +124,7 @@
 3. 点击 JMeter 工具栏 **绿色启动按钮**
 4. 观察 **聚合报告** 中的结果
 
-### 4. 预期结果（有 bug 版本）
+### 4. 预期结果（有 bug 版本，Day 3-4）
 
 库存只有 10 个，但 100 线程并发下：
 
@@ -133,7 +133,25 @@
 
 这就是第 5 天需要修复的问题。
 
-### 5. 常用 JMeter 调优参数
+### 5. 预期结果（乐观锁版本，Day 5+）
+
+第 5 天后使用乐观锁方案，同样 100 线程并发下：
+
+- 实际卖出订单数量 = 10（不超卖）
+- 数据库库存 = 0
+
+**验证步骤**:
+```sql
+-- 重置数据
+UPDATE seckill_goods SET stock = 10 WHERE id = 1;
+DELETE FROM seckill_order;
+
+-- JMeter 压测后检查
+SELECT COUNT(*) FROM seckill_order;  -- 应为 10
+SELECT stock FROM seckill_goods WHERE id = 1;  -- 应为 0
+```
+
+### 6. 常用 JMeter 调优参数
 
 | 场景          | 线程数 | Ramp-Up | 循环次数 | 说明           |
 | ------------- | ------ | ------- | -------- | -------------- |

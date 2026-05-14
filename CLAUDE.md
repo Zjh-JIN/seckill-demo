@@ -35,7 +35,8 @@ seckill-demo/
 │   ├── 02-项目需求文档.md
 │   ├── 03-技术难点总结.md
 │   ├── 04-接口文档.md
-│   └── 05-Apifox和JMeter使用指南.md
+│   ├── 05-Apifox和JMeter使用指南.md
+│   └── 操作日志.md
 ├── src/main/java/com/seckill/demo/
 │   ├── SeckillDemoApplication.java       # 启动类
 │   ├── controller/SeckillController.java # REST 接口
@@ -88,13 +89,17 @@ seckill-demo/
 | GET | `/api/seckill/goods` | 查询秒杀商品列表 |
 | POST | `/api/seckill/do?userId=1&goodsId=1` | 执行秒杀 |
 
-## 当前状态（有 bug 的秒杀系统）
+## 当前状态（乐观锁版本，超卖已修复）
 
-`SeckillServiceImpl.doSeckill()` 采用**先查库存再扣减**的非原子操作：
+`SeckillServiceImpl.doSeckill()` 使用**乐观锁原子扣库存**：
 
-1. 查询商品 → 2. 判断库存 > 0 → 3. 更新库存 -1 → 4. 插入订单
+1. 查询商品是否存在 → 2. `UPDATE ... SET stock = stock - 1 WHERE id = ? AND stock > 0` → 3. 返回 0 则库存不足 → 4. 插入订单
 
-**Bug**: 并发请求下多个线程同时读到库存 > 0，都执行扣减，导致超卖。这是第 5 天要修复的问题。
+Mapper 方法：`SeckillGoodsMapper.decreaseStock(Long goodsId)`，利用 MySQL 行级锁保证原子性，`stock > 0` 条件防止超卖。
+
+**已解决**: 并发请求下 MySQL 串行化执行 UPDATE，库存为 0 时受影响行数为 0，不会误扣。
+
+**遗留问题**: 高并发下所有请求都打到数据库，性能一般。后续第 6-7 天引入 Redis 缓存 + Lua 脚本。
 
 ## Redis 配置
 
@@ -119,7 +124,7 @@ seckill-demo/
 |------|------|------|
 | Day 1-2 | 超卖原理学习 | 已完成 |
 | Day 3-4 | 项目骨架 + 简单秒杀 | **已完成** |
-| Day 5 | 乐观锁解决超卖 | 待开发 |
+| Day 5 | 乐观锁解决超卖 | **已完成** |
 | Day 6 | 引入 Redis 缓存 | 待开发 |
 | Day 7 | Lua 脚本原子扣库存 | 待开发 |
 | Day 8 | 消息队列削峰 | 待开发 |
