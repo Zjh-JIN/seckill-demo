@@ -45,7 +45,7 @@ seckill-demo/
 │   ├── mapper/SeckillGoodsMapper.java    # 商品 Mapper
 │   ├── mapper/SeckillOrderMapper.java    # 订单 Mapper
 │   ├── service/SeckillService.java       # 服务接口
-│   └── service/impl/SeckillServiceImpl.java  # 秒杀实现（有 bug 版）
+│   └── service/impl/SeckillServiceImpl.java  # 秒杀实现（Redis 版本）
 ├── src/main/resources/application.yaml   # 应用配置
 └── pom.xml                               # Maven 依赖
 ```
@@ -87,19 +87,20 @@ seckill-demo/
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/seckill/goods` | 查询秒杀商品列表 |
+| POST | `/api/seckill/warmUp?goodsId=1` | 库存预热到 Redis（Day 6+） |
 | POST | `/api/seckill/do?userId=1&goodsId=1` | 执行秒杀 |
 
-## 当前状态（乐观锁版本，超卖已修复）
+## 当前状态（Redis 缓存版本，预热拦截 + DB 兜底）
 
-`SeckillServiceImpl.doSeckill()` 使用**乐观锁原子扣库存**：
+`SeckillServiceImpl.doSeckill()` 流程：
 
-1. 查询商品是否存在 → 2. `UPDATE ... SET stock = stock - 1 WHERE id = ? AND stock > 0` → 3. 返回 0 则库存不足 → 4. 插入订单
+1. Redis `GET seckill:goods:{goodsId}:stock` → 2. 无数据则触发 `warmUp()` → 3. `stock <= 0` 则直接拒绝 → 4. Redis `SET stock = stock - 1`（**非原子操作**）→ 5. DB 乐观锁扣库存兜底 → 6. DB 失败则回滚 Redis → 7. 创建订单
 
-Mapper 方法：`SeckillGoodsMapper.decreaseStock(Long goodsId)`，利用 MySQL 行级锁保证原子性，`stock > 0` 条件防止超卖。
+Redis Key 格式：`seckill:goods:1:stock`，过期时间 1 小时。
 
-**已解决**: 并发请求下 MySQL 串行化执行 UPDATE，库存为 0 时受影响行数为 0，不会误扣。
+**已实现**: 请求优先查 Redis 库存，减少数据库压力；DB 层乐观锁作为兜底保障。
 
-**遗留问题**: 高并发下所有请求都打到数据库，性能一般。后续第 6-7 天引入 Redis 缓存 + Lua 脚本。
+**遗留问题**: Redis 的 `GET → SET` 两步非原子，高并发下仍可能让多个请求同时通过。Day 7 用 Lua 脚本实现 Redis 原子判断+扣减。
 
 ## Redis 配置
 
@@ -108,7 +109,7 @@ Mapper 方法：`SeckillGoodsMapper.decreaseStock(Long goodsId)`，利用 MySQL 
 - Password: `myRedisPass123`
 - Database: `0`
 
-当前 Redis 已接入但秒杀逻辑尚未使用（仅用数据库扣库存），后续第 6-7 天会引入 Redis 缓存 + Lua 脚本。
+当前 Redis 已接入秒杀逻辑，库存存储在 Key `seckill:goods:{goodsId}:stock` 中。后续第 7 天引入 Lua 脚本原子操作。
 
 ## 开发约定
 
@@ -125,7 +126,7 @@ Mapper 方法：`SeckillGoodsMapper.decreaseStock(Long goodsId)`，利用 MySQL 
 | Day 1-2 | 超卖原理学习 | 已完成 |
 | Day 3-4 | 项目骨架 + 简单秒杀 | **已完成** |
 | Day 5 | 乐观锁解决超卖 | **已完成** |
-| Day 6 | 引入 Redis 缓存 | 待开发 |
+| Day 6 | 引入 Redis 缓存 | **已完成** |
 | Day 7 | Lua 脚本原子扣库存 | 待开发 |
 | Day 8 | 消息队列削峰 | 待开发 |
 | Day 9 | 防重复下单 | 待开发 |

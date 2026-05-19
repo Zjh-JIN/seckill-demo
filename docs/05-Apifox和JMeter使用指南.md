@@ -1,6 +1,6 @@
 # Apifox & JMeter 使用指南
 
-> 适用于第 3-4 天：项目骨架 + 最简单的秒杀系统
+> 适用于第 3-6 天：从最简单秒杀到 Redis 缓存演进
 
 ---
 
@@ -51,6 +51,22 @@
   "code": 200,
   "message": "秒杀成功",
   "orderId": 1
+}
+```
+
+#### 接口 3（Day 6+）：库存预热
+
+| 字段     | 值                         |
+| -------- | -------------------------- |
+| 请求方式 | `POST`                     |
+| 请求路径 | `http://localhost:8080/api/seckill/warmUp` |
+| Query 参数 | `goodsId=1` |
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "预热成功，商品ID: 1"
 }
 ```
 
@@ -151,7 +167,35 @@ SELECT COUNT(*) FROM seckill_order;  -- 应为 10
 SELECT stock FROM seckill_goods WHERE id = 1;  -- 应为 0
 ```
 
-### 6. 常用 JMeter 调优参数
+### 7. 预期结果（Redis 缓存版本，Day 6+）
+
+第 6 天库存预热到 Redis，请求优先查 Redis 库存：
+
+**前置操作**: 先用 `POST /api/seckill/warmUp?goodsId=1` 将库存加载到 Redis
+
+**Redis 中的 Key**:
+```
+seckill:goods:1:stock → "10"
+```
+
+**JMeter 测试流程**:
+1. 重置数据：
+   ```sql
+   UPDATE seckill_goods SET stock = 10 WHERE id = 1;
+   DELETE FROM seckill_order;
+   ```
+2. 调用预热接口：`POST /api/seckill/warmUp?goodsId=1`
+3. 验证 Redis 已有数据：`redis-cli -a myRedisPass123 GET seckill:goods:1:stock`
+4. JMeter 发起 100 线程 × 10 次并发
+5. 检查结果：
+   ```sql
+   SELECT COUNT(*) FROM seckill_order;  -- 可能 > 10（Redis 非原子导致）
+   GET seckill:goods:1:stock;           -- 可能 != 实际卖出数量
+   ```
+
+**说明**: Day 6 版本 Redis 的 `GET → SET` 两步操作非原子，高并发下多个请求可能同时读到同一库存值，导致超卖。虽然 DB 层的乐观锁能拦截多余的订单，但 Redis 拦截已失效。Day 7 用 Lua 脚本解决。
+
+### 8. 常用 JMeter 调优参数
 
 | 场景          | 线程数 | Ramp-Up | 循环次数 | 说明           |
 | ------------- | ------ | ------- | -------- | -------------- |

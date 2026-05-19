@@ -13,7 +13,12 @@ public interface SeckillService {
     Map<String, Object> listGoods();
 
     /**
-     * 执行秒杀（有 bug 的版本：直接查库+减库存，无锁，并发下会超卖）
+     * 预热：将数据库库存同步到 Redis
+     */
+    void warmUp(Long goodsId);
+
+    /**
+     * 执行秒杀（Redis 版本，非原子操作，并发下仍可能超卖）
      *
      * @param userId  用户ID
      * @param goodsId 商品ID
